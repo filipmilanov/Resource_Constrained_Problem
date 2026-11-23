@@ -32,6 +32,53 @@ def evaluate_batch(inst: RCKSTInstance, candidateEdges: Int[ndarray, "B 2 (k-1)"
     return totalWeights, isFeasible
 
 
+def delta_state(inst: RCKSTInstance, edges: Int[ndarray, "2 (k-1)"]) -> tuple[int, Int[ndarray, "m"], Int[ndarray, "n+1"]]:
+    """
+    Data of the current solution needed by evaluate_batch_delta. It is computed once per
+    neighborhood scan in O(k*m) and reused for every candidate.
+    Returns (totalWeight, resourceBalance, degree) where degree is 0 for nodes outside the tree.
+    """
+    edgeIds: Int[ndarray, "k-1"] = inst.edge_lookup[edges[0], edges[1]]
+    degree: Int[ndarray, "n+1"] = np.bincount(edges.ravel(), minlength=inst.n + 1)
+    treeNodes: Int[ndarray, "k"] = np.flatnonzero(degree)
+    balance: Int[ndarray, "m"] = inst.node_resources[treeNodes - 1].sum(axis=0) - inst.edge_costs[edgeIds].sum(axis=0)
+    return int(inst.edge_weights[edgeIds].sum()), balance, degree
+
+
+def evaluate_batch_delta(
+    inst: RCKSTInstance, edges: Int[ndarray, "2 (k-1)"], state: tuple[int, Int[ndarray, "m"], Int[ndarray, "n+1"]],
+    candidateEdges: Int[ndarray, "B 2 (k-1)"], removed: Int[ndarray, "B"],
+) -> tuple[Int[ndarray, "B"], Bool[ndarray, "B"]]:
+    """
+    Delta evaluation: every candidate equals the current solution except that the edge in column
+    removed[i] was replaced by another edge. Instead of summing all k-1 edges only the difference
+    is computed, which costs O(m) per candidate instead of O(k*m + k log k).
+
+    weight'  = weight - w(old edge) + w(new edge)
+    balance' = balance + c(old edge) - c(new edge) - yield(nodes that leave) + yield(nodes that join)
+    A node leaves if it is a leaf (degree 1) of the old edge and not an endpoint of the new edge.
+    A node joins if it is an endpoint of the new edge and not yet in the tree.
+    Returns (totalWeights, isFeasible).
+    """
+    weight, balance, degree = state
+    rows = np.arange(candidateEdges.shape[0])
+    old: Int[ndarray, "2 B"] = edges[:, removed]
+    new: Int[ndarray, "2 B"] = candidateEdges[rows, :, removed].T
+    oldIds: Int[ndarray, "B"] = inst.edge_lookup[old[0], old[1]]
+    newIds: Int[ndarray, "B"] = inst.edge_lookup[new[0], new[1]]
+
+    totalWeights: Int[ndarray, "B"] = weight - inst.edge_weights[oldIds] + inst.edge_weights[newIds]
+    newBalance: Int[ndarray, "B m"] = balance + inst.edge_costs[oldIds] - inst.edge_costs[newIds]
+    for side in range(2):
+        leaves: Bool[ndarray, "B"] = (degree[old[side]] == 1) & (old[side] != new[0]) & (old[side] != new[1])
+        joins: Bool[ndarray, "B"] = degree[new[side]] == 0
+        newBalance -= inst.node_resources[old[side] - 1] * leaves[:, None]
+        newBalance += inst.node_resources[new[side] - 1] * joins[:, None]
+
+    isFeasible: Bool[ndarray, "B"] = (newBalance >= 0).all(axis=-1)
+    return totalWeights, isFeasible
+
+
 class VNDTask(RCKSTTask):
     @property
     def name(self) -> str:
@@ -41,10 +88,11 @@ class VNDTask(RCKSTTask):
         batchSize = config.options.params.get("batchSize", 1024)
         assert isinstance(batchSize, int) and batchSize > 0
         bestSolution = current
+        state = delta_state(config.instance, current.edges)
 
-        for candidates in neigh.generate_batches(config, current, batchSize):
+        for candidates, removed in neigh.generate_batches(config, current, batchSize):
             if candidates.shape[0] > 0:
-                weights, feasible = evaluate_batch(config.instance, candidates)
+                weights, feasible = evaluate_batch_delta(config.instance, current.edges, state, candidates, removed)
                 if bestSolution.feasible:
                     mask: Bool[ndarray, "B"] = feasible & (weights < bestSolution.total_weight)
                 else:
@@ -60,10 +108,11 @@ class VNDTask(RCKSTTask):
     def solveFirstImprovement(self, neigh: RCKSTNeighborhood, config: RCKSTTaskConfig, current: RCKSTSolution) -> tuple[RCKSTSolution, int | float, bool]:
         batchSize = config.options.params.get("batchSize", 1024)
         assert isinstance(batchSize, int) and batchSize > 0
+        state = delta_state(config.instance, current.edges)
 
-        for candidates in neigh.generate_batches(config, current, batchSize):
+        for candidates, removed in neigh.generate_batches(config, current, batchSize):
             if candidates.shape[0] > 0:
-                weights, feasible = evaluate_batch(config.instance, candidates)
+                weights, feasible = evaluate_batch_delta(config.instance, current.edges, state, candidates, removed)
                 if current.feasible:
                     mask: Bool[ndarray, "B"] = feasible & (weights < current.total_weight)
                 else:

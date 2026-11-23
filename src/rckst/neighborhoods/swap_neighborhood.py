@@ -31,7 +31,7 @@ class SwapNeighborhood(RCKSTNeighborhood):
         The batchsize limits the number of valid trees returned in each batch.
     """
 
-    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[Int[ndarray, "B 2 (k-1)"]]:
+    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[tuple[Int[ndarray, "B 2 (k-1)"], Int[ndarray, "B"]]]:
         if batchSize <= 0:
             raise ValueError("batchSize must be positive")
         edges: Int[ndarray, "2 (k-1)"] = solution.edges
@@ -86,7 +86,7 @@ class SwapNeighborhood(RCKSTNeighborhood):
                 selected: Int[ndarray, "B"] = additionIndices[start : start + batchSize]
                 candidates: Int[ndarray, "B 2 (k-1)"] = np.repeat(edges[None, :, :], selected.size, axis=0)
                 candidates[:, :, removed] = additions[:, selected].T
-                yield candidates
+                yield candidates, np.full(selected.size, removed)
 
     def sample_random(self, config: RCKSTTaskConfig, solution: RCKSTSolution) -> Int[ndarray, "2 (k-1)"] | None:
         inst = config.instance
