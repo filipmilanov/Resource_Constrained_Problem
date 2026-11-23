@@ -7,7 +7,7 @@ from pathlib import Path
 from rckst.core.models import ConfigValue, RCKSTTaskOptions, TaskParams
 from rckst.core.task_manager import RCKSTTaskManager
 from rckst.neighborhoods import ExtensionNeighborhood, ShiftNeighborhood, SwapNeighborhood
-from rckst.tasks import BeamSearchTask, DeterministicConstructionTask, GRASPTask, LocalSearchTask, RandomizedConstructionTask, VNDTask
+from rckst.tasks import BeamSearchTask, DeterministicConstructionTask, GRASPTask, GVNSTask, LocalSearchTask, RandomizedConstructionTask, VNDTask
 
 
 def _parse_val(value: str) -> ConfigValue:
@@ -23,7 +23,7 @@ def _parse_val(value: str) -> ConfigValue:
 
 
 def main() -> None:
-    tasks = [BeamSearchTask(), DeterministicConstructionTask(), RandomizedConstructionTask(), LocalSearchTask(), VNDTask(), GRASPTask()]
+    tasks = [BeamSearchTask(), DeterministicConstructionTask(), RandomizedConstructionTask(), LocalSearchTask(), VNDTask(), GRASPTask(), GVNSTask()]
     neighborhoods = {"extension": ExtensionNeighborhood, "shift": ShiftNeighborhood, "swap": SwapNeighborhood}
     parser = argparse.ArgumentParser(description="Run a resource-constrained k-subtree heuristic.")
     parser.add_argument("task", choices=[task.name for task in tasks])
@@ -54,13 +54,14 @@ def main() -> None:
         "local_search": constructionParams | searchParams,
         "vnd": constructionParams | searchParams,
         "grasp": constructionParams | searchParams | {"graspIterations"},
+        "gvns": constructionParams | searchParams | {"gvnsIterations", "maxShake"},
     }
     invalidParams = params.keys() - taskParams[args.task]
     if invalidParams:
         parser.error(f"Unknown parameter for {args.task}: {', '.join(sorted(invalidParams))}")
     if args.task == "beam_search" and "beta" not in params:
         parser.error("beam_search requires --beta with a positive integer.")
-    for name in ("beta", "rootRetries", "batchSize", "graspIterations"):
+    for name in ("beta", "rootRetries", "batchSize", "graspIterations", "gvnsIterations", "maxShake"):
         if name in params and (type(params[name]) is not int or params[name] <= 0):
             parser.error(f"--{name} must be a positive integer.")
     if "maxIterations" in params and type(params["maxIterations"]) is not int:
@@ -76,10 +77,10 @@ def main() -> None:
     if "mode" in params and params["mode"] not in ("best_improvement", "first_improvement", "random_step"):
         parser.error("--mode must be best_improvement, first_improvement or random_step.")
 
-    if args.neighborhood and args.task not in ("local_search", "vnd", "grasp"):
-        parser.error("--neighborhood is only available for local_search, vnd and grasp.")
-    if args.task in ("local_search", "vnd", "grasp") and not args.neighborhood:
-        parser.error("--neighborhood is required for local_search, vnd and grasp.")
+    if args.neighborhood and args.task not in ("local_search", "vnd", "grasp", "gvns"):
+        parser.error("--neighborhood is only available for local_search, vnd, grasp and gvns.")
+    if args.task in ("local_search", "vnd", "grasp", "gvns") and not args.neighborhood:
+        parser.error("--neighborhood is required for local_search, vnd, grasp and gvns.")
     if not args.instance.is_file():
         parser.error(f"Instance file not found: {args.instance}")
 
