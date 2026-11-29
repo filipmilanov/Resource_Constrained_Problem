@@ -8,12 +8,15 @@ from rckst.core.models import RCKSTError, RCKSTInstance, RCKSTNeighborhood, RCKS
 from rckst.tasks.deterministic_construction import DeterministicConstructionTask
 
 
+STATS = {"evaluated": 0, "iterations": 0}
+
 def evaluate_batch(inst: RCKSTInstance, candidateEdges: Int[ndarray, "B 2 (k-1)"]) -> tuple[Int[ndarray, "B"], Bool[ndarray, "B"]]:
     """
     Evaluates a batch of candidate solutions in a fully vectorized NumPy call.
     Returns (totalWeights, isFeasible).
     """
     B = candidateEdges.shape[0]
+    STATS["evaluated"] += B
     u = candidateEdges[:, 0, :]
     v = candidateEdges[:, 1, :]
     edgeIds = inst.edge_lookup[u, v]
@@ -61,6 +64,7 @@ def evaluate_batch_delta(
     Returns (totalWeights, isFeasible).
     """
     weight, balance, degree = state
+    STATS["evaluated"] += candidateEdges.shape[0]
     rows = np.arange(candidateEdges.shape[0])
     old: Int[ndarray, "2 B"] = edges[:, removed]
     new: Int[ndarray, "2 B"] = candidateEdges[rows, :, removed].T
@@ -184,5 +188,6 @@ class VNDTask(RCKSTTask):
             else:
                 neighborhoodIndex += 1
             i += 1
+        STATS["iterations"] += i
         logger.info("vnd finished iterations=%d weight=%s feasible=%s", i, bestSolution.total_weight, bestSolution.feasible)
         return bestSolution
