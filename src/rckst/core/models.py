@@ -58,8 +58,12 @@ class RCKSTSolution:
 
 class RCKSTNeighborhood(ABC):
     @abstractmethod
-    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[np.ndarray]:
-        """Yield batches of at most batchSize candidate edge tensors."""
+    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[tuple[np.ndarray, np.ndarray]]:
+        """
+        Yield batches of at most batchSize candidates as (candidates, removed). candidates holds the
+        candidate edge tensors and removed[i] is the column of the solution whose edge was replaced
+        in candidates[i]; all other columns are unchanged. This is needed for delta evaluation.
+        """
         
         ...
 

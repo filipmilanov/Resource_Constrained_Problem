@@ -15,7 +15,7 @@ class ExtensionNeighborhood(RCKSTNeighborhood):
         solution and the other inside edge also need to be one that leads to a leaf
     """
 
-    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[Int[ndarray, "B 2 (k-1)"]]:
+    def generate_batches(self, config: RCKSTTaskConfig, solution: RCKSTSolution, batchSize: int = 1024) -> Iterator[tuple[Int[ndarray, "B 2 (k-1)"], Int[ndarray, "B"]]]:
         if batchSize <= 0:
             raise ValueError("batchSize must be positive")
         inst = config.instance
@@ -80,7 +80,7 @@ class ExtensionNeighborhood(RCKSTNeighborhood):
                 selected: Int[ndarray, "B"] = additionIndices[start : start + batchSize]
                 candidates: Int[ndarray, "B 2 (k-1)"] = np.repeat(solEdges[None, :, :], selected.size, axis=0)
                 candidates[:, :, edgeIndexInSolution[leafIndex]] = addableEdges[:, selected].T
-                yield candidates
+                yield candidates, np.full(selected.size, edgeIndexInSolution[leafIndex])
 
     def sample_random(self, config: RCKSTTaskConfig, solution: RCKSTSolution) -> Int[ndarray, "2 (k-1)"] | None:
         inst = config.instance
